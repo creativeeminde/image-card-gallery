@@ -191,7 +191,13 @@ function render(el){if(el.querySelector('svg'))return;let path=paths[el.id];if(!
 function init(){for(const id of Object.keys(paths)){const el=document.getElementById(id);if(!el)continue;render(el);new MutationObserver(()=>{if(!el.querySelector('svg'))render(el)}).observe(el,{childList:true});}}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
-</script></head>
+</script><style id="two-second-controls">
+.modal .playerhead,.modal .player-controls{transition:opacity .18s ease,visibility 0s linear!important;visibility:visible}
+.modal.open.player-idle .playerhead,.modal.open.player-idle .player-controls{opacity:0!important;visibility:hidden;pointer-events:none!important;transition:opacity .22s ease,visibility 0s linear .22s!important}
+.modal.open.player-idle .playerhead *, .modal.open.player-idle .player-controls *{pointer-events:none!important}
+#playerBox:fullscreen{width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;background:#000}
+@media(prefers-reduced-motion:reduce){.modal .playerhead,.modal .player-controls{transition:none!important}}
+</style></head>
 <body>
 <header><div class="mac-traffic" aria-hidden="true"><i></i><i></i><i></i></div><div class="brand">▶ Local<b>Flix</b></div><div class="mac-search-wrap"><input id="search" class="search" placeholder="Search your videos…" aria-label="Search videos"></div><button class="btn mac-theme" id="themeToggle" type="button" aria-label="Toggle light and dark appearance">☾</button><button class="btn primary" id="addBtn">＋ Choose folder</button><button class="btn" id="reconnectBtn" hidden>↻ Reconnect folder</button><input id="folderInput" type="file" webkitdirectory directory multiple accept="video/*,.mp4,.webm,.m4v,.mov,.mkv,.avi,.ogv"></header>
 <div class="layout"><aside id="sidebar"><div class="sidebar-head"><button id="sidebarToggle" class="sidebar-toggle" aria-label="Collapse sidebar">☰</button></div><div class="sidebar-scroll"><nav id="folders"><button class="folder active" data-folder="all">▦ All videos</button></nav></div><div id="sidebarResizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0"></div></aside><main><div class="top"><div><h1 id="heading">Your Library</h1><div class="sub" id="count">No videos loaded</div><div class="sub" id="lastScan">Last scan: Never</div><div class="sub" id="scanChanges" aria-live="polite"></div></div><div class="toolbar"><select id="sort" aria-label="Sort videos"><option value="name">Name A–Z</option><option value="new">Newest first</option><option value="old" selected>Oldest first</option><option value="size">Largest first</option></select><button class="btn random-btn" id="randomBtn" type="button">⤨ Random</button><button class="btn" id="refreshBtn">↻ Refresh Library</button><button class="btn" id="clearBtn">Clear library</button></div></div><div class="notice" id="notice">Your files are played locally in your browser. They are not uploaded to this website.</div><section class="filter-panel" aria-label="Advanced search filters">
@@ -525,11 +531,22 @@ function startFloatPointer(e,mode){
 modal.querySelector('.playerhead').addEventListener('pointerdown',e=>startFloatPointer(e,'move'));
 $('#floatResizer').addEventListener('pointerdown',e=>startFloatPointer(e,'resize'));
 window.addEventListener('resize',()=>{if(modal.classList.contains('floating')){applyFloatRect();saveFloatRect()}});
-// Custom playback overlay; controls disappear after 3 seconds of inactivity.
+// Playback overlay: hide after two seconds, except during active interaction.
 let playerIdleTimer=null,seekDragging=false;
 const formatClock=seconds=>{if(!Number.isFinite(seconds))return '0:00';seconds=Math.max(0,Math.floor(seconds));const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),sec=seconds%60;return h?`${h}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`:`${m}:${String(sec).padStart(2,'0')}`};
-function wakeControls(){modal.classList.remove('player-idle');clearTimeout(playerIdleTimer);if(modal.classList.contains('open')&&!player.paused)playerIdleTimer=setTimeout(()=>{if(!modal.matches(':focus-within')&&!seekDragging)modal.classList.add('player-idle')},3000)}
-modal.addEventListener('pointerenter',wakeControls);modal.addEventListener('pointermove',wakeControls);modal.addEventListener('pointerdown',wakeControls);modal.addEventListener('keydown',wakeControls);
+const controlRegions=[modal.querySelector('.playerhead'),modal.querySelector('.player-controls'),$('#subtitlePanel'),$('#resumePrompt'),$('#formatWarning'),$('#floatResizer')].filter(Boolean);
+let controlPointer=null;
+function controlsBusy(){return seekDragging||controlPointer!==null||controlRegions.some(el=>!el.hidden&&(el.matches(':hover')||el.contains(document.activeElement)&&document.activeElement.matches(':focus-visible')))||!$('#subtitlePanel').hidden||!$('#resumePrompt').hidden||!$('#formatWarning').hidden;}
+function scheduleControls(){clearTimeout(playerIdleTimer);if(!modal.classList.contains('open')||player.paused||player.ended)return;playerIdleTimer=setTimeout(()=>{if(!modal.classList.contains('open')||player.paused||player.ended)return;if(controlsBusy()){scheduleControls();return;}modal.classList.add('player-idle');},2000);}
+function wakeControls(){modal.classList.remove('player-idle');scheduleControls();}
+for(const event of ['pointerenter','pointermove','pointerdown','keydown','focusin'])modal.addEventListener(event,wakeControls);
+for(const region of controlRegions){region.addEventListener('pointerleave',wakeControls);region.addEventListener('pointerdown',e=>{controlPointer=e.pointerId;wakeControls();});}
+function releaseControl(e){if(controlPointer===e.pointerId)controlPointer=null;if(seekDragging)seekDragging=false;if(modal.classList.contains('open'))wakeControls();}
+window.addEventListener('pointerup',releaseControl);window.addEventListener('pointercancel',releaseControl);
+window.addEventListener('blur',()=>{controlPointer=null;seekDragging=false;scheduleControls();});
+modal.addEventListener('focusout',scheduleControls);
+document.addEventListener('fullscreenchange',wakeControls);
+player.addEventListener('ended',wakeControls);
 player.addEventListener('play',()=>{localflixSetPlayerIcon('playPause','pause');$('#playPause').setAttribute('aria-label','Pause');wakeControls()});
 player.addEventListener('pause',()=>{localflixSetPlayerIcon('playPause','play');$('#playPause').setAttribute('aria-label','Play');wakeControls()});
 player.addEventListener('loadedmetadata',()=>{$('#durationTime').textContent=formatClock(player.duration);updateSeekUI()});
