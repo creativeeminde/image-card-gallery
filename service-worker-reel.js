@@ -2,7 +2,7 @@ const APP_CACHE_NAME = 'reels-app-shell-v1';
 
 // App shell: the page itself, manifest, icons and the Supabase library
 const APP_SHELL_URLS = [
-  'reel2.html',
+  'reel.html',
   'manifest-reel.json',
   'icons/reel-180x180.png',
   'icons/reel-192x192.png',
